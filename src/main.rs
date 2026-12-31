@@ -18,7 +18,7 @@ struct Health {
 
 #[derive(Serialize, sqlx::FromRow)]
 struct Observation {
-    id: i32,
+    id: i64,
     obs_id: String,
     filter: Option<String>,
     target_name: Option<String>,
@@ -32,8 +32,8 @@ struct Observation {
 
 #[derive(Serialize, sqlx::FromRow)]
 struct Source {
-    id: i32,
-    observation_id: i32,
+    id: i64,
+    observation_id: i64,
     x_pixel: f64,
     y_pixel: f64,
     ra: Option<f64>,
