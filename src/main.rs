@@ -217,9 +217,7 @@ async fn stats(State(pool): State<AppState>) -> Result<Json<PipelineStats>, Stat
     Ok(Json(row))
 }
 
-async fn system_metrics(
-    State(pool): State<AppState>,
-) -> Result<Json<SystemResponse>, StatusCode> {
+async fn system_metrics(State(pool): State<AppState>) -> Result<Json<SystemResponse>, StatusCode> {
     let current = sqlx::query_as::<_, SystemMetric>(
         "SELECT timestamp, cpu_usage, cpu_count,
                 memory_total, memory_used, memory_available,
