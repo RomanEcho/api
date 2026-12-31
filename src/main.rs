@@ -55,6 +55,63 @@ struct PipelineStats {
     pending_jobs: Option<i64>,
 }
 
+#[derive(Serialize, sqlx::FromRow)]
+struct SystemMetric {
+    timestamp: chrono::DateTime<chrono::Utc>,
+    cpu_usage: f64,
+    cpu_count: i32,
+    memory_total: i64,
+    memory_used: i64,
+    memory_available: i64,
+    swap_total: i64,
+    swap_used: i64,
+    disk_total: i64,
+    disk_used: i64,
+    disk_available: i64,
+    load_1m: f64,
+    load_5m: f64,
+    load_15m: f64,
+    uptime_seconds: i64,
+    network_rx_bytes: i64,
+    network_tx_bytes: i64,
+    container_count: i32,
+    containers_running: i32,
+    hostname: String,
+}
+
+#[derive(Serialize)]
+struct SystemResponse {
+    current: Option<SystemMetric>,
+    history: Vec<SystemMetricPoint>,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+struct SystemMetricPoint {
+    timestamp: chrono::DateTime<chrono::Utc>,
+    cpu_usage: f64,
+    memory_used: i64,
+    memory_total: i64,
+    disk_used: i64,
+    disk_total: i64,
+    load_1m: f64,
+    network_rx_bytes: i64,
+    network_tx_bytes: i64,
+    container_count: i32,
+    containers_running: i32,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+struct AnomalyRow {
+    id: i64,
+    source_id: Option<i64>,
+    observation_id: i64,
+    anomaly_type: String,
+    confidence: f64,
+    description: Option<String>,
+    status: String,
+    created_at: chrono::DateTime<chrono::Utc>,
+}
+
 #[derive(Deserialize)]
 struct Pagination {
     limit: Option<i64>,
@@ -160,6 +217,62 @@ async fn stats(State(pool): State<AppState>) -> Result<Json<PipelineStats>, Stat
     Ok(Json(row))
 }
 
+async fn system_metrics(
+    State(pool): State<AppState>,
+) -> Result<Json<SystemResponse>, StatusCode> {
+    let current = sqlx::query_as::<_, SystemMetric>(
+        "SELECT timestamp, cpu_usage, cpu_count,
+                memory_total, memory_used, memory_available,
+                swap_total, swap_used,
+                disk_total, disk_used, disk_available,
+                load_1m, load_5m, load_15m,
+                uptime_seconds, network_rx_bytes, network_tx_bytes,
+                container_count, containers_running, hostname
+         FROM system_metrics ORDER BY timestamp DESC LIMIT 1",
+    )
+    .fetch_optional(&pool)
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    let history = sqlx::query_as::<_, SystemMetricPoint>(
+        "SELECT timestamp, cpu_usage, memory_used, memory_total,
+                disk_used, disk_total, load_1m,
+                network_rx_bytes, network_tx_bytes,
+                container_count, containers_running
+         FROM system_metrics
+         WHERE timestamp > now() - interval '6 hours'
+         ORDER BY timestamp ASC",
+    )
+    .fetch_all(&pool)
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    Ok(Json(SystemResponse { current, history }))
+}
+
+async fn list_anomalies(
+    State(pool): State<AppState>,
+    Query(page): Query<Pagination>,
+) -> Result<Json<Vec<AnomalyRow>>, StatusCode> {
+    let limit = page.limit.unwrap_or(50).min(200);
+    let offset = page.offset.unwrap_or(0);
+
+    let rows = sqlx::query_as::<_, AnomalyRow>(
+        "SELECT id, source_id, observation_id, anomaly_type,
+                confidence, description, status, created_at
+         FROM anomalies
+         ORDER BY confidence DESC, created_at DESC
+         LIMIT $1 OFFSET $2",
+    )
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(&pool)
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    Ok(Json(rows))
+}
+
 #[tokio::main]
 async fn main() {
     tracing_subscriber::fmt::init();
@@ -196,6 +309,8 @@ async fn main() {
         .route("/v1/observations", get(list_observations))
         .route("/v1/observations/{obs_id}", get(get_observation))
         .route("/v1/observations/{obs_id}/sources", get(list_sources))
+        .route("/v1/system", get(system_metrics))
+        .route("/v1/anomalies", get(list_anomalies))
         .layer(cors)
         .with_state(pool);
 
