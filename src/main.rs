@@ -205,7 +205,7 @@ async fn stats(State(pool): State<AppState>) -> Result<Json<PipelineStats>, Stat
     let row = sqlx::query_as::<_, PipelineStats>(
         "SELECT
             (SELECT count(*) FROM observations) AS total_observations,
-            (SELECT count(*) FROM observations WHERE status = 'processed') AS processed,
+            (SELECT count(*) FROM observations WHERE status IN ('processed', 'analyzed')) AS processed,
             (SELECT count(*) FROM sources) AS total_sources,
             (SELECT count(*) FROM anomalies) AS total_anomalies,
             (SELECT count(*) FROM jobs WHERE status IN ('queued', 'downloading', 'processing')) AS pending_jobs",
